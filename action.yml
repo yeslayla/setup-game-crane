@@ -38,7 +38,7 @@ runs:
     - name: Install Task
       uses: arduino/setup-task@v3
       with:
-        version: $${{ inputs.task_version }}
+        version: ${{ inputs.task_version }}
 
     - name: Setup 'game-crane' wrapper
       shell: bash
