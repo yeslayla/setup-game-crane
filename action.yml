@@ -1,0 +1,125 @@
+name: setup-game-crane
+description: Install game-crane's runtime and configure wrapper
+author: layla
+
+inputs:
+  token:
+    description: Secret to access Game Crane releases
+    required: false
+  source:
+    description: Override the local/remote mode
+    required: false
+  taskfile_dir:
+    description: Directory containing local taskfile. Defaults to workspace directory
+    required: false
+    default: ${{ github.workspace }}
+  release_hostname:
+    description: Host serving the remote game-crane taskfile.
+    required: false
+    default: game-crane-releases.layla.gg
+  release_path:
+    description: Subdirectory of the remote taskfile.
+    required: false
+    default: main
+  trusted_hosts:
+    description: Extra remote hosts to trust, comma-separated.
+    required: false
+  task_version:
+    description: Optional task CLI version pin.
+    default: 3.x
+
+runs:
+  using: composite
+  steps:
+    - uses: cachix/install-nix-action@v31
+      with:
+        nix_path: nixpkgs=channel:nixos-unstable
+
+    - name: Install Task
+      uses: arduino/setup-task@v3
+      with:
+        version: $${{ inputs.task_version }}
+
+    - name: Setup 'game-crane' wrapper
+      shell: bash
+      env:
+        GC_TOKEN: ${{ inputs.token }}
+        GC_SOURCE: ${{ inputs.source }}
+        GC_TASKFILE_DIR: ${{ inputs.taskfile_dir }}
+        GC_RELEASE_HOSTNAME: ${{ inputs.release_hostname }}
+        GC_RELEASE_SUBDIR: ${{ inputs.release_path }}
+        GC_TRUSTED_HOSTS: ${{ inputs.trusted_hosts }}
+      run: |
+        set -euo pipefail
+
+        sq() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }
+
+        bin_dir="$HOME/.local/bin"
+        mkdir -p "$bin_dir"
+
+        if [ -n "${GC_TOKEN:-}" ]; then
+          echo "::add-mask::$GC_TOKEN"
+          printf 'CRANE_TOKEN=%s\n' "$GC_TOKEN" >> "$GITHUB_ENV"
+        fi
+
+        release_host="$GC_RELEASE_HOSTNAME"
+
+        # Parse mode from whether a local Taskfile exists
+        dir="$GC_TASKFILE_DIR"
+        mode="${GC_SOURCE:-}"
+        if [ -z "$mode" ]; then
+          for candidate in Taskfile.yml Taskfile.yaml Taskfile.dist.yml Taskfile.dist.yaml; do
+            if [ -f "$dir/$candidate" ]; then
+              mode="local"
+              break
+            fi
+          done
+        fi
+        : "${mode:=remote}"
+
+        # Check whether a '.taskrc.yml' exists since it needs to append it to make
+        # sure its still respected despite --trusted-hosts
+        trusted_arg=""
+        if [ ! -f "$dir/.taskrc.yml" ] && [ ! -f "$HOME/.taskrc.yml" ]; then
+          trusted_hosts="$release_host"
+          if [ -n "${GC_TRUSTED_HOSTS:-}" ]; then
+            trusted_hosts="$trusted_hosts,$GC_TRUSTED_HOSTS"
+          fi
+          trusted_arg="--trusted-hosts $(sq "$trusted_hosts")"
+        fi
+
+        # Prefix longs by the underlying task
+        output_arg="--output interleaved"
+
+        # Check if whether to execute local Taskfile or remote directly
+        case "$mode" in
+          local)
+            exec_cmd="exec task $trusted_arg $output_arg --dir $(sq "$dir") \"\$@\""
+            ;;
+          remote)
+            release_subdir="$GC_RELEASE_SUBDIR"
+            url="$(sq "https://${release_host}/${release_subdir}/Main.Taskfile.dist.yml?token=")\"\${CRANE_TOKEN}\""
+            exec_cmd="exec task $trusted_arg $output_arg --taskfile $url \"\$@\""
+            ;;
+          *)
+            echo "::error::source must be 'local' or 'remote' (got '$mode')"
+            exit 1
+            ;;
+        esac
+
+        # Print final 'game-crane' wrapper
+        {
+          printf '%s\n' '#!/usr/bin/env bash'
+          printf '%s\n' 'set -euo pipefail'
+          printf '%s\n' 'if [ -f /nix/var/nix/profiles/default/etc/profile.d/nix.sh ]; then'
+          printf '%s\n' '  . /nix/var/nix/profiles/default/etc/profile.d/nix.sh'
+          printf '%s\n' 'elif [ -f /nix/var/nix/profiles/default/etc/profile.d/nix-daemon.sh ]; then'
+          printf '%s\n' '  . /nix/var/nix/profiles/default/etc/profile.d/nix-daemon.sh'
+          printf '%s\n' 'elif [ -f "$HOME/.nix-profile/etc/profile.d/nix.sh" ]; then'
+          printf '%s\n' '  . "$HOME/.nix-profile/etc/profile.d/nix.sh"'
+          printf '%s\n' 'elif [ -f "$HOME/.nix-profile/etc/profile.d/nix-daemon.sh" ]; then'
+          printf '%s\n' '  . "$HOME/.nix-profile/etc/profile.d/nix-daemon.sh"'
+          printf '%s\n' 'fi'
+          printf '%s\n' "$exec_cmd"
+        } > "$bin_dir/game-crane"
+        chmod +x "$bin_dir/game-crane"
