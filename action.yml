@@ -76,6 +76,15 @@ runs:
         mkdir -p "$HOME/.local/bin"
         ln -sf "$bao_path/bin/bao" "$HOME/.local/bin/bao"
 
+    - name: Install Blender
+      shell: bash
+      run: |
+        set -euo pipefail
+        blender_path="$(nix build nixpkgs#blender.out --no-link --print-out-paths)"
+        mkdir -p "$HOME/.local/bin"
+        ln -sf "$blender_path/bin/blender" "$HOME/.local/bin/blender"
+        "$HOME/.local/bin/blender" --version
+
     - name: Install Linux runtime libraries
       if: ${{ runner.os == 'Linux' }}
       shell: bash
