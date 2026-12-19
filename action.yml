@@ -3,9 +3,9 @@ description: Install game-crane's runtime and configure wrapper
 author: layla
 
 inputs:
-  token:
-    description: Secret to access Game Crane releases
-    required: false
+  crane-project:
+    description: Game Crane project name
+    required: true
   source:
     description: Override the local/remote mode
     required: false
@@ -31,6 +31,34 @@ inputs:
 runs:
   using: composite
   steps:
+    - name: Resolve OpenBao role
+      id: openbao-role
+      shell: bash
+      env:
+        CRANE_PROJECT: ${{ inputs.crane-project }}
+      run: |
+        set -euo pipefail
+        role="game-crane-$(printf '%s' "$CRANE_PROJECT" | tr '[:upper:]' '[:lower:]')"
+        printf 'role=%s\n' "$role" >> "$GITHUB_OUTPUT"
+
+    - name: Authenticate to OpenBao
+      uses: hashicorp/vault-action@v4.0.0
+      with:
+        url: https://openbao.laylexa.com
+        path: github-jwt
+        method: jwt
+        role: ${{ steps.openbao-role.outputs.role }}
+        jwtGithubAudience: openbao
+        exportToken: true
+        secrets: |
+          production-kv/data/game-crane/shared crane_token
+
+    - name: Configure OpenBao environment
+      shell: bash
+      run: |
+        set -euo pipefail
+        echo 'BAO_ADDR=https://openbao.laylexa.com' >> "$GITHUB_ENV"
+
     - uses: cachix/install-nix-action@v31
       with:
         nix_path: nixpkgs=channel:nixos-unstable
@@ -43,7 +71,6 @@ runs:
     - name: Setup 'game-crane' wrapper
       shell: bash
       env:
-        GC_TOKEN: ${{ inputs.token }}
         GC_SOURCE: ${{ inputs.source }}
         GC_TASKFILE_DIR: ${{ inputs.taskfile_dir }}
         GC_RELEASE_HOSTNAME: ${{ inputs.release_hostname }}
@@ -56,11 +83,6 @@ runs:
 
         bin_dir="$HOME/.local/bin"
         mkdir -p "$bin_dir"
-
-        if [ -n "${GC_TOKEN:-}" ]; then
-          echo "::add-mask::$GC_TOKEN"
-          printf 'CRANE_TOKEN=%s\n' "$GC_TOKEN" >> "$GITHUB_ENV"
-        fi
 
         release_host="$GC_RELEASE_HOSTNAME"
 
