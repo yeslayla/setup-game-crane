@@ -111,7 +111,46 @@ runs:
           libnotify4 \
           libcap2 \
           libncurses6 \
-          libvulkan1
+          libvulkan1 \
+          xvfb \
+          xauth
+
+    - name: Start virtual display
+      if: ${{ runner.os == 'Linux' }}
+      shell: bash
+      run: |
+        set -euo pipefail
+
+        if [ -n "${DISPLAY:-}" ] && [ -S "/tmp/.X11-unix/X${DISPLAY#:}" ]; then
+          echo "Using existing DISPLAY=$DISPLAY"
+          exit 0
+        fi
+
+        display=":99"
+        while [ -S "/tmp/.X11-unix/X${display#:}" ]; do
+          display=":$(( ${display#:} + 1 ))"
+        done
+
+        log="${RUNNER_TEMP:-/tmp}/xvfb.log"
+        nohup Xvfb "$display" \
+          -screen 0 1280x1024x24 \
+          -nolisten tcp \
+          -ac \
+          >"$log" 2>&1 &
+
+        pid=$!
+        for _ in $(seq 1 50); do
+          if [ -S "/tmp/.X11-unix/X${display#:}" ] && kill -0 "$pid" 2>/dev/null; then
+            printf 'DISPLAY=%s\n' "$display" >> "$GITHUB_ENV"
+            echo "Started Xvfb on $display (pid $pid)"
+            exit 0
+          fi
+          sleep 0.1
+        done
+
+        echo "::error::Xvfb failed to start on $display"
+        cat "$log"
+        exit 1
 
     - name: Setup 'game-crane' wrapper
       shell: bash
