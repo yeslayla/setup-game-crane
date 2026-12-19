@@ -68,6 +68,14 @@ runs:
       with:
         version: ${{ inputs.task_version }}
 
+    - name: Install OpenBao CLI
+      shell: bash
+      run: |
+        set -euo pipefail
+        bao_path="$(nix build nixpkgs#openbao --no-link --print-out-paths)"
+        mkdir -p "$HOME/.local/bin"
+        ln -sf "$bao_path/bin/bao" "$HOME/.local/bin/bao"
+
     - name: Setup 'game-crane' wrapper
       shell: bash
       env:
