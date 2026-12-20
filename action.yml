@@ -62,11 +62,13 @@ runs:
     - uses: cachix/install-nix-action@v31
       with:
         nix_path: nixpkgs=channel:nixos-unstable
+        github_access_token: ${{ github.token }}
 
     - name: Install Task
       uses: arduino/setup-task@v3
       with:
         version: ${{ inputs.task_version }}
+        repo-token: ${{ github.token }}
 
     - name: Install OpenBao CLI
       shell: bash
