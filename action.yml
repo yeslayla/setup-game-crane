@@ -228,6 +228,9 @@ runs:
           printf '%s\n' 'elif [ -f "$HOME/.nix-profile/etc/profile.d/nix-daemon.sh" ]; then'
           printf '%s\n' '  . "$HOME/.nix-profile/etc/profile.d/nix-daemon.sh"'
           printf '%s\n' 'fi'
+          printf '%s\n' 'if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then'
+          printf '%s\n' '  export CRANE_SUMMARY_FILE="${CRANE_SUMMARY_FILE:-$GITHUB_STEP_SUMMARY}"'
+          printf '%s\n' 'fi'
           printf '%s\n' "$exec_cmd"
         } > "$bin_dir/game-crane"
         chmod +x "$bin_dir/game-crane"
